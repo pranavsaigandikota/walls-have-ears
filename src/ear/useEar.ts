@@ -1,0 +1,80 @@
+import { useAction, useMutation } from "convex/react";
+import { useEffect, useRef } from "react";
+import { api } from "../../convex/_generated/api";
+import type { Run } from "../types";
+import type { Source } from "./sources";
+import { transcribe, type Transcription } from "./transcribe";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** How long to keep listening once the reading is over. */
+const LAST_WORDS = 1200;
+
+/**
+ * Does the listening for one run at a time: opens a stream when a run is
+ * waiting, reports words as they arrive, and settles the score at the end.
+ */
+export function useEar(run: Run | undefined, earKey: string | null, source: (run: Run) => Source | null) {
+  const pass = useAction(api.runs.pass);
+  const listening = useMutation(api.runs.listening);
+  const hear = useMutation(api.runs.hear);
+  const earDone = useMutation(api.runs.earDone);
+  const current = useRef<{ id: string; over: boolean; stream: Transcription | null } | null>(null);
+  const getSource = useRef(source);
+  useEffect(() => void (getSource.current = source));
+
+  const id = run?._id;
+  const status = run?.status;
+
+  useEffect(() => {
+    if (!run || !earKey || status !== "opening" || current.current?.id === run._id) return;
+    current.current?.stream?.abandon();
+    const mine = { id: run._id, over: false, stream: null as Transcription | null };
+    current.current = mine;
+    const runId = run._id;
+    const giveUp = (problem: string) => {
+      if (mine.over) return;
+      mine.over = true;
+      void earDone({ runId, earKey, words: [], problem });
+    };
+
+    void (async () => {
+      try {
+        const sound = getSource.current(run);
+        if (!sound) return giveUp("The microphone isn't on.");
+        let token = import.meta.env.VITE_EAR_URL ? "test" : null;
+        while (token === null) {
+          const answer = await pass({ runId, earKey });
+          if (mine.over) return;
+          if ("problem" in answer) return giveUp(answer.problem);
+          if ("token" in answer) token = answer.token;
+          else await sleep(answer.wait + Math.random() * 500);
+        }
+        mine.stream = await transcribe(sound, token, {
+          words: (words) => void hear({ runId, earKey, words }),
+          lost: giveUp,
+        });
+        if (mine.over) return mine.stream.abandon();
+        await listening({ runId, earKey });
+      } catch {
+        giveUp("The listening service didn't answer. Try again in a minute.");
+      }
+    })();
+  }, [id, status, earKey]); // eslint-disable-line
+
+  useEffect(() => {
+    const mine = current.current;
+    if (!mine || mine.id !== id || mine.over || !earKey || !run) return;
+    if (status === "failed") {
+      mine.over = true;
+      mine.stream?.abandon();
+    } else if (status === "finishing") {
+      mine.over = true;
+      void (async () => {
+        await sleep(LAST_WORDS);
+        await earDone({ runId: run._id, earKey, words: await mine.stream!.finish() });
+      })();
+    }
+  }, [id, status, earKey]); // eslint-disable-line
+
+  useEffect(() => () => current.current?.stream?.abandon(), []);
+}
