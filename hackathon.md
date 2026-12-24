@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** assemblyai-stt-3-7-realtime, AssemblyAI text to speech (voice aai-montgomery)
 - **Started:** 2026-12-24T18:53:02Z
-- **Last updated:** 2026-12-24T18:59:02Z
+- **Last updated:** 2026-12-24T19:04:55Z
 
 ## Partner evidence
 
@@ -36,3 +36,12 @@ person try it without a phone (`src/ear/pretendWall.ts`).
 ### 2026-12-24 - c7c185c
 Added Sentry for errors in the browser, with cookies, addresses and personal
 details left out (`src/main.tsx`, `src/ear/useEar.ts`, `src/screens/Room.tsx`).
+
+### 2026-12-24 - ff8e5d6
+A silent microphone, a dropped connection or a phone switched off half way used
+to count as "nothing got through". Now the reading is thrown out and the screen
+says why. Added a queue that keeps the whole app inside AssemblyAI's free limit
+of five new streams a minute, a one-minute cut-off for listening, and a check on
+the phone that drops every word that isn't on the card (`convex/runs.ts`,
+`convex/limits.ts`, `src/ear/transcribe.ts`, `src/ear/useEar.ts`). Convex
+features: scheduled functions, rate limiter component with reservations.
