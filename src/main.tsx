@@ -8,8 +8,9 @@ import "./styles.css";
 
 // Errors only. No recordings, no words, nothing about who you are.
 Sentry.init({
-  dsn: import.meta.env.VITE_SENTRY_DSN,
-  enabled: Boolean(import.meta.env.VITE_SENTRY_DSN),
+  // Not a secret: this address can only receive reports.
+  dsn: "https://d2fdb64b5252c5a8c63f1eef29ad8bc2@o4512658135711744.ingest.us.sentry.io/4512658138071040",
+  enabled: location.hostname.endsWith(".convex.site"),
   dataCollection: { userInfo: false, cookies: false, httpHeaders: false, httpBodies: [], urlQueryParams: false, stackFrameVariables: false },
   beforeBreadcrumb: () => null,
   beforeSend(event) {

@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/react";
 import { useAction, useMutation } from "convex/react";
 import { useEffect, useRef } from "react";
 import { api } from "../../convex/_generated/api";
@@ -51,11 +52,15 @@ export function useEar(run: Run | undefined, earKey: string | null, source: (run
         }
         mine.stream = await transcribe(sound, token, {
           words: (words) => void hear({ runId, earKey, words }),
-          lost: giveUp,
+          lost(problem) {
+            Sentry.captureMessage("A stream dropped in the middle of a reading");
+            giveUp(problem);
+          },
         });
         if (mine.over) return mine.stream.abandon();
         await listening({ runId, earKey });
-      } catch {
+      } catch (error) {
+        Sentry.captureException(error);
         giveUp("The listening service didn't answer. Try again in a minute.");
       }
     })();

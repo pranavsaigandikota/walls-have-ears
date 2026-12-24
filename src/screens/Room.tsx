@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/react";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import qrcode from "qrcode-generator";
@@ -120,6 +121,7 @@ function Host({ view, hostKey }: { view: RoomView; hostKey: string }) {
         await readingOver({ code, hostKey, runId: last._id });
       } catch (error) {
         if (error instanceof NoSound) setProblem("No sound is coming out of this computer. Check its speakers, or read it yourself.");
+        else Sentry.captureException(error);
         await stopRun({ code, hostKey, runId: last._id });
       }
     })();
