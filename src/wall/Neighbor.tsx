@@ -1,7 +1,7 @@
 /** The room on the other side. You only ever see it through the holes. */
-export function Neighbour() {
+export function Neighbor() {
   return (
-    <svg className="neighbour" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <svg className="neighbor" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       <defs>
         <radialGradient id="lamp-glow">
           <stop offset="0" stopColor="#ffb84a" stopOpacity=".55" />

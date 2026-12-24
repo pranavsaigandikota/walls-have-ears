@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Piece } from "../../shared/cards";
-import { Neighbour } from "./Neighbour";
+import { Neighbor } from "./Neighbor";
 import { tear, type Box } from "./tear";
 
 type Props = {
@@ -55,7 +55,7 @@ export function Wall({ pieces, heard, reading, as: Text = "p", onPunch, children
 
   return (
     <div className="wall" ref={wall}>
-      <Neighbour />
+      <Neighbor />
       <svg className="paper" aria-hidden="true">
         <defs>
           <pattern id={`${id}print`} width="132" height="176" patternUnits="userSpaceOnUse">

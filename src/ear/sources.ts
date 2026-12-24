@@ -14,8 +14,8 @@ export type Microphone = Source & {
 };
 
 /**
- * Opens the microphone with the browser's voice clean-up switched off. That
- * clean-up is built to remove faint, muffled voices, which is exactly what we
+ * Opens the microphone with the browser's voice cleanup switched off. That
+ * cleanup is built to remove faint, muffled voices, which is exactly what we
  * are trying to hear.
  */
 export async function openMicrophone(onLost: () => void): Promise<Microphone> {

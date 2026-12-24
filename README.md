@@ -4,7 +4,7 @@ Can your roommate hear your phone calls?
 
 Leave your phone in the next room and shut the door. Come back and read a silly secret out loud. Every word the phone can hear punches a hole in the wall on your screen. Then put a towel under the door and try again.
 
-**Try it:** https://tangible-pony-77.convex.site
+Try it at https://tangible-pony-77.convex.site
 
 ![A wallpapered wall that says "Can your roommate hear your phone calls?" with two words torn open, and somebody looking back through the holes](docs/home.png)
 
@@ -16,7 +16,7 @@ No phone nearby? "Try it on a pretend wall" runs the whole thing on one screen. 
 2. When you start, the phone asks Convex for a one-minute pass and opens its own stream to AssemblyAI.
 3. Once the phone is listening, the computer reads the secret, or you do.
 4. As words arrive, Convex checks them against the ten words that count. Both screens watch the same query, so the hole opens on your wall right after the phone hears the word.
-5. The finished transcript settles the score. A word the recogniser takes back closes up again.
+5. The finished transcript settles the score. A word the recognizer takes back closes up again.
 
 AssemblyAI is never told what's on the card. If it were, it could guess words nobody could really hear.
 
@@ -33,12 +33,12 @@ One reading is a rough guide. Do the same one twice and it can move by a word or
 
 | | |
 |---|---|
-| **Convex** | The database, the live view both screens share, the scoring, clean-up jobs, and hosting for the site itself (`@convex-dev/static-hosting`) |
-| **`@convex-dev/rate-limiter`** | Keeps the app inside AssemblyAI's five new streams a minute, and tells people how long the wait is |
-| **AssemblyAI** | Streaming speech to text for the ear, and text to speech for the six secrets |
-| **Sentry** | Error reports, with cookies, addresses and personal details switched off |
+| Convex | The database, the live view both screens share, the scoring, cleanup jobs, and hosting for the site itself (`@convex-dev/static-hosting`) |
+| `@convex-dev/rate-limiter` | Keeps the app inside AssemblyAI's five new streams a minute, and tells people how long the wait is |
+| AssemblyAI | Streaming speech to text for the ear, and text to speech for the six secrets |
+| Sentry | Error reports, with cookies, addresses and personal details switched off |
 
-The browser's own voice clean-up is switched off on the phone. It's designed to remove faint, muffled voices, and those are the ones we're after.
+The browser's own voice cleanup is switched off on the phone. It's designed to remove faint, muffled voices, and those are the ones we're after.
 
 ## Run it yourself
 
@@ -60,6 +60,6 @@ A phone needs an `https` address to use its microphone, so for a two-device test
 - `shared/` the secrets, and the rules for when a heard word counts
 - `convex/` rooms, readings, limits and recordings
 - `src/ear/` microphone, streaming, and the pretend wall
-- `src/wall/` the wallpaper, the tears, and the neighbour behind them
+- `src/wall/` the wallpaper, the tears, and the neighbor behind them
 
-Built by Pranavsai Gandikota for [Build Break](https://buildbreak.sh), with Claude Code writing much of the code. MIT licence.
+Built by Pranavsai Gandikota for [Build Break](https://buildbreak.sh). MIT license.

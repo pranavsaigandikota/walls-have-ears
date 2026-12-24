@@ -17,7 +17,7 @@
 
 ## Partner evidence
 
-- **Convex:** rooms, live readings, scoring, limits, clean-up and site hosting (`convex/schema.ts`, `convex/rooms.ts`, `convex/runs.ts`, `convex/crons.ts`, `convex/convex.config.ts`)
+- **Convex:** rooms, live readings, scoring, limits, cleanup and site hosting (`convex/schema.ts`, `convex/rooms.ts`, `convex/runs.ts`, `convex/crons.ts`, `convex/convex.config.ts`)
 - **AssemblyAI:** streaming speech to text from the phone with one-minute passes made on the server, and text to speech for the secrets (`src/ear/transcribe.ts`, `convex/runs.ts`, `convex/voices.ts`)
 - **Sentry:** error reports from the browser with personal data collection off (`src/main.tsx`, `src/ear/useEar.ts`, `src/screens/Room.tsx`)
 
