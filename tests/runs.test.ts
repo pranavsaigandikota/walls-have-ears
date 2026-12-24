@@ -143,30 +143,54 @@ describe("keys", () => {
 });
 
 describe("limits", () => {
-  test("never lets more than five streams open in a minute", async () => {
+  const ask = async (t: T) => {
+    const { code, hostKey, earKey } = await roomWithPhone(t);
+    const runId = await t.mutation(api.runs.start, { code, hostKey, ...options });
+    return { runId, earKey };
+  };
+
+  test("a crowd never opens more than five streams in a minute, and nobody queues for longer than one", async () => {
     const t = setup();
-    let opened = 0;
-    for (let second = 0; second < 60; second++) {
-      const { code, hostKey, earKey } = await roomWithPhone(t);
-      const runId = await t.mutation(api.runs.start, { code, hostKey, ...options });
-      if ((await t.mutation(internal.runs.admit, { runId, earKey })) === "admitted") opened++;
+    const queue: { runId: Awaited<ReturnType<typeof ask>>["runId"]; earKey: string; since: number }[] = [];
+    const opened: number[] = [];
+    const waits: number[] = [];
+    let turnedAway = 0;
+    for (let second = 0; second < 180; second++) {
+      if (second % 4 === 0) queue.push({ ...(await ask(t)), since: second });
+      for (const one of [...queue]) {
+        const answer = await t.mutation(internal.runs.admit, { runId: one.runId, earKey: one.earKey });
+        if (answer !== "admitted" && "wait" in answer) continue;
+        queue.splice(queue.indexOf(one), 1);
+        if (answer === "admitted") {
+          opened.push(second);
+          waits.push(second - one.since);
+        } else turnedAway++;
+      }
       vi.setSystemTime(Date.now() + 1000);
     }
-    expect(opened).toBeGreaterThanOrEqual(4);
-    expect(opened).toBeLessThanOrEqual(5);
+    const busiest = Math.max(...opened.map((from) => opened.filter((s) => s >= from && s < from + 60).length));
+    expect(busiest).toBeLessThanOrEqual(5);
+    expect(opened.length).toBeGreaterThanOrEqual(9);
+    expect(Math.max(...waits)).toBeLessThanOrEqual(61);
+    expect(turnedAway).toBeGreaterThan(0);
   });
 
-  test("says how long to wait", async () => {
+  test("each run gets one pass", async () => {
+    const t = setup();
+    const { runId, earKey } = await ask(t);
+    expect(await t.mutation(internal.runs.admit, { runId, earKey })).toBe("admitted");
+    expect(await t.mutation(internal.runs.admit, { runId, earKey })).toHaveProperty("problem");
+  });
+
+  test("one room can't use up everybody's turns", async () => {
     const t = setup();
     const { code, hostKey, earKey } = await roomWithPhone(t);
-    for (let i = 0; i < 2; i++) {
+    const answers = [];
+    for (let i = 0; i < 5; i++) {
       const runId = await t.mutation(api.runs.start, { code, hostKey, ...options });
-      await t.mutation(internal.runs.admit, { runId, earKey });
+      answers.push(await t.mutation(internal.runs.admit, { runId, earKey }));
     }
-    const runId = await t.mutation(api.runs.start, { code, hostKey, ...options });
-    const answer = await t.mutation(internal.runs.admit, { runId, earKey });
-    expect(answer).toHaveProperty("wait");
-    expect((answer as { wait: number }).wait).toBeLessThanOrEqual(20_000);
+    expect(answers[4]).toEqual({ problem: expect.stringContaining("half a minute") });
   });
 });
 

@@ -38,6 +38,9 @@ export default defineSchema({
       v.literal("failed"),
     ),
     problem: v.optional(v.string()),
+    /** When this run's turn to open a stream comes up, once it has one. */
+    passAt: v.optional(v.number()),
+    /** Passes handed out so far. Each run gets one. */
     tokens: v.number(),
     readingAt: v.optional(v.number()),
     heard: v.array(v.object({ index: v.number(), at: v.number() })),

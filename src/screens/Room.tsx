@@ -68,6 +68,7 @@ function Host({ view, hostKey }: { view: RoomView; hostKey: string }) {
   const [change, setChange] = useState<string>(SETUPS[0]);
   const [picked, setPicked] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
+  const [, refresh] = useState(0);
 
   const phoneHere = usePhoneHere(view.earBeats);
   const wall = pretend ? "practice" : "real";
@@ -89,13 +90,16 @@ function Host({ view, hostKey }: { view: RoomView; hostKey: string }) {
 
   // The pretend wall listens right here, through the same service as a phone would.
   const pretendEar = useMemo(() => pretendSource(), []);
-  useEar(last?.wall === "practice" ? last : undefined, hostKey, () => pretendEar.source);
+  // Another tab, or this one after a reload, can watch a reading but not take part in it.
+  const mine = useRef(new Set<string>());
+  const isMine = last !== undefined && mine.current.has(last._id);
+  useEar(last?.wall === "practice" && isMine ? last : undefined, hostKey, () => pretendEar.source);
 
   const playing = useRef<{ id: string; stop: () => void } | null>(null);
   const runId = last?._id;
   const status = last?.status;
   useEffect(() => {
-    if (!last || last.voice !== "app") return;
+    if (!last || last.voice !== "app" || !isMine) return;
     if (status !== "reading") {
       if (status === "failed") playing.current?.stop();
       return;
@@ -125,7 +129,7 @@ function Host({ view, hostKey }: { view: RoomView; hostKey: string }) {
         await stopRun({ code, hostKey, runId: last._id });
       }
     })();
-  }, [runId, status, voices]); // eslint-disable-line
+  }, [runId, status, voices, isMine]); // eslint-disable-line
 
   const begin = async () => {
     speakers();
@@ -135,7 +139,8 @@ function Host({ view, hostKey }: { view: RoomView; hostKey: string }) {
     try {
       // Have the recording ready before the ear starts listening.
       if (reader === "app" && voiceUrl) await recording(voiceUrl);
-      await start({ code, hostKey, wall, cardId, level, voice: reader, change });
+      mine.current.add(await start({ code, hostKey, wall, cardId, level, voice: reader, change }));
+      refresh((n) => n + 1);
     } catch (error) {
       setProblem(error instanceof ConvexError && typeof error.data === "string" ? error.data : "That didn't start. Try again.");
     }
@@ -183,7 +188,7 @@ function Host({ view, hostKey }: { view: RoomView; hostKey: string }) {
           <Invite code={code} lost={view.earBeats !== null} />
         ) : (
           <>
-            <Result shown={shown} finished={finished} problem={problem || (last?.status === "failed" ? last.problem : "")} pretend={pretend} />
+            <Result shown={shown} finished={finished} problem={problem || (last?.status === "failed" && !picked ? last.problem : "")} pretend={pretend} />
             <form
               className="setup"
               onSubmit={(e) => {
@@ -279,10 +284,13 @@ function Invite({ code, lost }: { code: string; lost: boolean }) {
 }
 
 function Going({ run, done, stop }: { run: Run; done: () => void; stop: () => void }) {
+  // The form this replaces had the keyboard focus, so hand it on.
+  const stopButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => stopButton.current?.focus({ preventScroll: true }), []);
   const loud = { whisper: "in a whisper", normal: "in your normal voice", loud: "loudly" }[run.level];
   const line =
     run.status === "opening"
-      ? "Waking the ear up. When it's busy this takes up to twenty seconds."
+      ? "Waking the ear up. When it's busy you may have to queue for up to a minute."
       : run.status === "finishing"
         ? "Listening for the last words."
         : run.voice === "me"
@@ -299,17 +307,19 @@ function Going({ run, done, stop }: { run: Run; done: () => void; stop: () => vo
             I've read it
           </button>
         )}
-        {run.status !== "finishing" && (
-          <button className="quiet" onClick={stop}>
-            Stop
-          </button>
-        )}
+        <button className="quiet" onClick={stop} ref={stopButton}>
+          Stop
+        </button>
       </div>
     </div>
   );
 }
 
 function Result({ shown, finished, problem, pretend }: { shown?: Run; finished: Run[]; problem?: string; pretend: boolean }) {
+  const result = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) result.current?.focus({ preventScroll: true });
+  }, []);
   if (problem) return <p className="lead" role="status">{problem}</p>;
   if (!shown || shown.status !== "done") {
     return (
@@ -325,7 +335,7 @@ function Result({ shown, finished, problem, pretend }: { shown?: Run; finished: 
   const fair = before && before.cardId === shown.cardId && before.level === shown.level && before.voice === shown.voice;
   const change = fair ? score - before.heard.length : 0;
   return (
-    <div className="result" role="status">
+    <div className="result" role="status" tabIndex={-1} ref={result}>
       <p className="score">
         {score} of {COUNTED} words got through{pretend ? " the pretend wall" : ""}.
       </p>
@@ -337,6 +347,11 @@ function Result({ shown, finished, problem, pretend }: { shown?: Run; finished: 
             : `That's ${Math.abs(change)} ${change < 0 ? "fewer" : "more"} than "${before.change}".`)}
         {!before && " Change something and read it again."}
       </p>
+      {score > 0 && (
+        <p className="unseen">
+          They heard: {cardById(shown.cardId)!.words.filter((_, i) => shown.heard.some((h) => h.index === i)).join(", ")}.
+        </p>
+      )}
     </div>
   );
 }

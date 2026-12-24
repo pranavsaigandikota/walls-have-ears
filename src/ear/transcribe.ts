@@ -8,11 +8,19 @@ type Message =
   | { type: "Turn"; turn_order: number; end_of_turn: boolean; words: Word[] }
   | { type: "Error"; error_code: number; error: string };
 
+export class Incomplete extends Error {}
+
 export type Transcription = {
-  /** Stops listening, waits for the last words, and gives back everything heard. */
+  /**
+   * Stops listening, waits for the last words, and gives back everything heard.
+   * Fails if anything was missed, because a score with gaps in it would be wrong.
+   */
   finish(): Promise<string[]>;
   abandon(): void;
 };
+
+/** The server allows a minute, so we stop just short of it. */
+const LONGEST = 58_000;
 
 /**
  * Opens a fresh AssemblyAI stream. It is never told what is on the card, so it
@@ -39,37 +47,53 @@ export function transcribe(
     let begun = false;
     let ending = false;
     let stopSource = () => {};
-    let ended = () => {};
-    const over = new Promise<void>((r) => (ended = r));
+    let timer = 0;
+    let ended = (_complete: boolean) => {};
+    const over = new Promise<boolean>((r) => (ended = r));
+    let startedAt = 0;
+    let seconds = 0;
+    let silent = true;
 
     const fail = (problem: string) => {
       stopSource();
+      clearTimeout(timer);
       if (!begun) reject(new Error(problem));
       else if (!ending) on.lost(problem);
-      ended();
+      ended(false);
       socket.close();
+    };
+    const hangUp = () => {
+      ending = true;
+      stopSource();
+      clearTimeout(timer);
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "Terminate" }));
     };
 
     socket.onmessage = (event) => {
       const message = JSON.parse(event.data) as Message;
       if (message.type === "Begin") {
         begun = true;
+        startedAt = performance.now();
+        timer = window.setTimeout(() => fail("That took longer than a minute, so the phone stopped listening."), LONGEST);
         stopSource = source.listen((samples) => {
-          if (socket.readyState === WebSocket.OPEN) socket.send(samples);
+          if (socket.readyState !== WebSocket.OPEN) return;
+          socket.send(samples);
+          const heard = new Int16Array(samples);
+          seconds += heard.length / source.sampleRate;
+          silent &&= heard.every((s) => s === 0);
         });
         resolve({
           async finish() {
-            ending = true;
-            stopSource();
-            if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "Terminate" }));
-            await Promise.race([over, new Promise((r) => setTimeout(r, 5000))]);
+            const expected = (performance.now() - startedAt) / 1000;
+            hangUp();
+            const complete = await Promise.race([over, new Promise<false>((r) => setTimeout(r, 5000, false))]);
             socket.close();
+            if (silent || seconds < expected * 0.8) throw new Incomplete("The microphone cut out. Check the phone and try again.");
+            if (!complete) throw new Incomplete("The connection dropped before the last words. Try again.");
             return [...turns.values()].flat();
           },
           abandon() {
-            ending = true;
-            stopSource();
-            if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "Terminate" }));
+            hangUp();
             socket.close();
           },
         });
@@ -83,9 +107,9 @@ export function transcribe(
       } else if (message.type === "Error") {
         fail("The listening service stopped. Try again.");
       } else if (message.type === "Termination") {
-        ended();
+        ended(true);
       }
     };
-    socket.onclose = () => (ending ? ended() : fail("The phone lost its connection. Try again."));
+    socket.onclose = () => (ending ? ended(false) : fail("The phone lost its connection. Try again."));
   });
 }

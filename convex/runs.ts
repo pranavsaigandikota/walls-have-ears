@@ -10,7 +10,7 @@ import { level, voice, wall } from "./schema";
 
 const RUNS_PER_ROOM = 60;
 /** Longest any run may last, waiting included. */
-const GIVE_UP_AFTER = 90_000;
+const GIVE_UP_AFTER = 150_000;
 const STREAM_SECONDS = 60;
 
 const isOver = (run: Doc<"runs">) => run.status === "done" || run.status === "failed";
@@ -59,13 +59,23 @@ export const admit = internalMutation({
   handler: async (ctx, { runId, earKey }): Promise<Admission> => {
     const run = await earRun(ctx, runId, earKey);
     if (!run || run.status !== "opening") return { problem: "This one is already over." };
-    if (run.tokens >= 3) return { problem: "The phone couldn't stay connected. Check its signal and try again." };
-    const today = await limits.check(ctx, "streamsPerDay");
-    if (!today.ok) return { problem: "Too many walls today. Try again tomorrow." };
-    const now = await limits.limit(ctx, "stream");
-    if (!now.ok) return { wait: now.retryAfter };
-    await limits.limit(ctx, "streamsPerDay");
-    await ctx.db.patch("runs", runId, { tokens: run.tokens + 1 });
+    if (run.tokens > 0) return { problem: "The phone lost its connection. Try again." };
+    let passAt = run.passAt;
+    if (passAt === undefined) {
+      // First time asking: take a place in the queue and keep it.
+      if (!(await limits.check(ctx, "streamsPerDay")).ok) return { problem: "Too many walls today. Try again tomorrow." };
+      if (!(await limits.limit(ctx, "streamsPerRoom", { key: run.roomId })).ok) {
+        return { problem: "That's a lot of readings at once. Give it half a minute." };
+      }
+      const turn = await limits.limit(ctx, "stream", { reserve: true });
+      if (!turn.ok) return { problem: "Lots of people are testing walls right now. Try again in a minute." };
+      await limits.limit(ctx, "streamsPerDay");
+      passAt = Date.now() + (turn.retryAfter ?? 0);
+      await ctx.db.patch("runs", runId, { passAt });
+    }
+    const wait = passAt - Date.now();
+    if (wait > 0) return { wait };
+    await ctx.db.patch("runs", runId, { tokens: 1 });
     return "admitted";
   },
 });
@@ -87,9 +97,12 @@ export const pass = action({
       headers: { Authorization: key, "Content-Type": "application/json" },
       body: JSON.stringify({
         product: "streaming",
-        expires_in_seconds: 60,
+        // Just long enough to connect. A pass can be reused until it expires.
+        expires_in_seconds: 10,
         max_session_duration_seconds: STREAM_SECONDS,
-        access: { tts: { enabled: false }, speech_to_speech: { enabled: false }, llm_gateway: { enabled: false } },
+        access: Object.fromEntries(
+          ["tts", "speech_to_speech", "llm_gateway", "sync", "dictation"].map((product) => [product, { enabled: false }]),
+        ),
       }),
     });
     if (!response.ok) {

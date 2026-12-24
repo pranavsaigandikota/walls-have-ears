@@ -2,13 +2,21 @@ import * as Sentry from "@sentry/react";
 import { useAction, useMutation } from "convex/react";
 import { useEffect, useRef } from "react";
 import { api } from "../../convex/_generated/api";
+import { cardById } from "../../shared/cards";
+import { sameWord } from "../../shared/match";
 import type { Run } from "../types";
 import type { Source } from "./sources";
-import { transcribe, type Transcription } from "./transcribe";
+import { Incomplete, transcribe, type Transcription } from "./transcribe";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** How long to keep listening once the reading is over. */
 const LAST_WORDS = 1200;
+
+/** Only words on the card leave this device for our server. The rest of what was said is dropped here. */
+const onCard = (run: Run, words: string[]) => {
+  const card = cardById(run.cardId)!;
+  return words.filter((heard) => card.words.some((printed) => sameWord(heard, printed)));
+};
 
 /**
  * Does the listening for one run at a time: opens a stream when a run is
@@ -51,7 +59,10 @@ export function useEar(run: Run | undefined, earKey: string | null, source: (run
           else await sleep(answer.wait + Math.random() * 500);
         }
         mine.stream = await transcribe(sound, token, {
-          words: (words) => void hear({ runId, earKey, words }),
+          words(all) {
+            const words = onCard(run, all);
+            if (words.length) void hear({ runId, earKey, words });
+          },
           lost(problem) {
             Sentry.captureMessage("A stream dropped in the middle of a reading");
             giveUp(problem);
@@ -68,18 +79,38 @@ export function useEar(run: Run | undefined, earKey: string | null, source: (run
 
   useEffect(() => {
     const mine = current.current;
-    if (!mine || mine.id !== id || mine.over || !earKey || !run) return;
+    if (!mine || mine.over) return;
+    if (mine.id !== id || !earKey || !run) {
+      // The room was deleted or the ear switched off.
+      mine.over = true;
+      mine.stream?.abandon();
+      return;
+    }
     if (status === "failed") {
       mine.over = true;
       mine.stream?.abandon();
     } else if (status === "finishing") {
       mine.over = true;
       void (async () => {
+        const runId = run._id;
         await sleep(LAST_WORDS);
-        await earDone({ runId: run._id, earKey, words: await mine.stream!.finish() });
+        try {
+          await earDone({ runId, earKey, words: onCard(run, await mine.stream!.finish()) });
+        } catch (error) {
+          Sentry.captureException(error);
+          const problem = error instanceof Incomplete ? error.message : "The phone lost its connection. Try again.";
+          await earDone({ runId, earKey, words: [], problem });
+        }
       })();
     }
   }, [id, status, earKey]); // eslint-disable-line
 
-  useEffect(() => () => current.current?.stream?.abandon(), []);
+  useEffect(
+    () => () => {
+      if (!current.current) return;
+      current.current.over = true;
+      current.current.stream?.abandon();
+    },
+    [],
+  );
 }

@@ -8,6 +8,8 @@ export type Source = {
 export type Microphone = Source & {
   /** How loud it is right now, 0 to 1. */
   loudness(): number;
+  /** Phones pause the microphone during calls and when locked. */
+  resume(): void;
   close(): void;
 };
 
@@ -16,15 +18,24 @@ export type Microphone = Source & {
  * clean-up is built to remove faint, muffled voices, which is exactly what we
  * are trying to hear.
  */
-export async function openMicrophone(): Promise<Microphone> {
+export async function openMicrophone(onLost: () => void): Promise<Microphone> {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
   });
   const context = new AudioContext();
-  await context.resume();
-  await context.audioWorklet.addModule("/pcm-worklet.js");
+  try {
+    await context.resume();
+    await context.audioWorklet.addModule("/pcm-worklet.js");
+  } catch (error) {
+    stream.getTracks().forEach((track) => track.stop());
+    void context.close();
+    throw error;
+  }
+  stream.getAudioTracks()[0].onended = onLost;
   const input = context.createMediaStreamSource(stream);
-  const pcm = new AudioWorkletNode(context, "pcm", { numberOfOutputs: 0 });
+  const pcm = new AudioWorkletNode(context, "pcm");
+  // The worklet puts out silence. Some browsers only run what leads to the speakers.
+  pcm.connect(context.destination);
   const meter = context.createAnalyser();
   meter.fftSize = 1024;
   input.connect(meter);
@@ -46,6 +57,7 @@ export async function openMicrophone(): Promise<Microphone> {
       // -60 dB reads as silence, -15 dB as shouting into the phone.
       return Math.max(0, Math.min(1, (10 * Math.log10(power + 1e-10) + 60) / 45));
     },
+    resume: () => void context.resume(),
     close() {
       onSound = null;
       stream.getTracks().forEach((track) => track.stop());

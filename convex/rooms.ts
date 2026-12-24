@@ -76,9 +76,9 @@ async function endRealRun(ctx: MutationCtx, roomId: Id<"rooms">, problem: string
 export const join = mutation({
   args: { code: v.string() },
   handler: async (ctx, { code }) => {
-    await limits.limit(ctx, "join", { throws: true });
     const room = await findRoom(ctx, code);
     if (!room) return null;
+    await limits.limit(ctx, "joinsPerRoom", { key: room._id, throws: true });
     await endRealRun(ctx, room._id, "Another phone took over half way, so that one doesn't count.");
     const key = secret(32);
     await ctx.db.patch("rooms", room._id, { ear: { key, beats: 0 } });

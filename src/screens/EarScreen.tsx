@@ -14,6 +14,7 @@ export function EarScreen({ code }: { code: string }) {
   const leave = useMutation(api.rooms.leave);
   const [stage, setStage] = useState<Stage>("ask");
   const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
   const [earKey, setEarKey] = useState<string | null>(null);
   const mic = useRef<Microphone | null>(null);
 
@@ -28,9 +29,15 @@ export function EarScreen({ code }: { code: string }) {
   };
 
   const begin = async () => {
+    setBusy(true);
+    await openEar();
+    setBusy(false);
+  };
+
+  const openEar = async () => {
     setProblem("");
     try {
-      mic.current = await openMicrophone();
+      mic.current = await openMicrophone(() => off("ended"));
     } catch {
       setProblem("The microphone is blocked. Allow it for this page in your browser's settings, then try again.");
       return;
@@ -38,6 +45,7 @@ export function EarScreen({ code }: { code: string }) {
     const joined = await join({ code }).catch(() => null);
     if (!joined) {
       mic.current.close();
+      mic.current = null;
       setProblem("That didn't connect. Check the phone's signal and try again.");
       return;
     }
@@ -54,6 +62,7 @@ export function EarScreen({ code }: { code: string }) {
     let lock: WakeLockSentinel | undefined;
     const stayAwake = () => {
       if (document.visibilityState === "visible") {
+        mic.current?.resume();
         navigator.wakeLock?.request("screen").then((l) => (lock = l), () => {});
       }
     };
@@ -88,10 +97,10 @@ export function EarScreen({ code }: { code: string }) {
         </p>
         <p>
           During that minute it goes to a company called AssemblyAI, which turns speech into words and may use it to
-          improve its product. We keep which words on the card came through and nothing else. Tell anyone in the room,
-          and leave real secrets out of it.
+          improve its product. Only words that are on the card get passed on to us. Tell anyone in the room, and leave
+          real secrets out of it.
         </p>
-        <button className="go" onClick={begin} disabled={view === undefined}>
+        <button className="go" onClick={begin} disabled={busy || view === undefined}>
           Be the ear
         </button>
         {problem && <p role="alert">{problem}</p>}
